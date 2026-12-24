@@ -16,6 +16,8 @@ errors = [l for l in p.stderr.read().splitlines() if ('WARNING' in l or 'CRITICA
 @check
 def finishes(): assert 'end' in steps, steps.get('error', list(steps))
 @check
+def opens_on_the_apps(): assert steps['first'] == 'Apps', steps['first']
+@check
 def support_opens_the_page(): assert open('/tmp/opened').read().split() == ['https://ko-fi.com/maxthemiracle']
 @check
 def follows_the_desktop_at_first(): assert steps['light'] is False

@@ -115,13 +115,13 @@ light *= clamp(0.5 - (length(max(corner, 0.0)) + min(max(corner.x, corner.y), 0.
 cogl_color_out = light;
 `;
 
-// GNOME 50 has these programs in Shell and GNOME 51 in Clutter, with other names. Without them the light is the plain glow:
+// GNOME 46 and 50 have these programs in Shell and GNOME 51 in Clutter, with other names. Without them the light is the plain glow:
 // it is an ornament, and must never keep the rest from loading.
 function makeLight() {
     if (Shell.GLSLEffect) {
         return GObject.registerClass({GTypeName: 'WindowShelfLight'}, class extends Shell.GLSLEffect {
             vfunc_build_pipeline() {
-                this.add_glsl_snippet(Cogl.SnippetHook.FRAGMENT, HEAD, CODE, true);
+                this.add_glsl_snippet((Shell.SnippetHook ?? Cogl.SnippetHook).FRAGMENT, HEAD, CODE, true);
             }
 
             tell(name, values) {

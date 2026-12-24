@@ -8,7 +8,7 @@ def tab(n): key('Tab') if n == 1 else [key('Tab') for _ in range(n)]
 @check
 def opens_from_the_launcher():
     r = subprocess.run(['/work/bin/window-shelf', 'settings'], capture_output=True, text=True, timeout=30); assert r.returncode == 0, r.stderr
-    assert until(lambda: js(f'!!({W})'), 30); js(f'{W}.move_resize_frame(true, 280, 40, 720, 740); 1'); time.sleep(1.5); shot(f'/work/out/{TAG}-prefs1.png')
+    assert until(lambda: js(f'!!({W})'), 30); time.sleep(1.5); js(f'{W}.move_resize_frame(true, 280, 40, 720, 740); 1'); time.sleep(1.5); shot(f'/work/out/{TAG}-prefs1.png')
 
 @check
 def adding_an_app():

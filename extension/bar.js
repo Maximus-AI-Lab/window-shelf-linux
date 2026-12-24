@@ -3,14 +3,22 @@ import Cairo from 'cairo';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Wave, glowStyle} from './wave.js';
+import {boxLayout, onClickOutside, onRightClick} from './compat.js';
 import {barColors, paintBackdrop} from './backdrop.js';
 import {COLORS, Spring, tune} from './motion.js';
 
+// X11 does not always say that the pointer left for a window, so there it is looked at while something waits for it.
+const X11 = Meta.is_wayland_compositor?.() === false;
+const holds = actor => {
+    const [x, y] = global.get_pointer(), [ax, ay] = actor.get_transformed_position(), [w, h] = actor.get_transformed_size();
+    return actor.mapped && x >= ax && y >= ay && x < ax + w && y < ay + h;
+};
 const still = () => !St.Settings.get().enable_animations;
 
 function openFile(target, context) {
@@ -110,14 +118,11 @@ export class Bar {
     _fill() {
         const o = this.options, tracks = [];
         this._buttons = [];
-        const strip = new St.BoxLayout({
-            orientation: this._vertical ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL,
+        const strip = boxLayout(!this._vertical, {
             x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER, x_expand: true, y_expand: true, style: `spacing: ${o.spacing}px;`,
         });
         for (let i = 0; i < o.tracks; i++) {
-            tracks.push(new St.BoxLayout({
-                orientation: this._vertical ? Clutter.Orientation.VERTICAL : Clutter.Orientation.HORIZONTAL, style: `spacing: ${o.spacing}px;`,
-            }));
+            tracks.push(boxLayout(this._vertical, {style: `spacing: ${o.spacing}px;`}));
             strip.add_child(tracks[i]);
         }
         let at = 0;
@@ -170,10 +175,7 @@ export class Bar {
         const [r, g, b] = this._paintWith.hover, key = o.three_d
             ? `background-gradient-direction: vertical; background-gradient-start: rgba(${r},${g},${b},0.26); background-gradient-end: rgba(${r},${g},${b},0.07); box-shadow: 0 3px 5px 0 rgba(0,0,0,0.45); border-top: 1px solid rgba(${r},${g},${b},0.5);` : '';
         const plain = `border-radius: 8px; padding: 6px; ${key}`, lit = `${plain} background-color: rgba(${r},${g},${b},0.16);`;
-        const content = new St.BoxLayout({
-            orientation: o.labels === 'beside' ? Clutter.Orientation.HORIZONTAL : Clutter.Orientation.VERTICAL,
-            style: `spacing: ${o.labels === 'beside' ? 9 : 4}px;`,
-        });
+        const content = boxLayout(o.labels !== 'beside', {style: `spacing: ${o.labels === 'beside' ? 9 : 4}px;`});
         const holder = new St.Widget({layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
         icon.set_pivot_point(0.5, 0.5);
         holder.add_child(icon);
@@ -222,9 +224,7 @@ export class Bar {
             });
         }
         button.connect('clicked', (_b, which) => this._open(button, which === 2 || (global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK) !== 0));
-        const right = new Clutter.ClickGesture({required_button: Clutter.BUTTON_SECONDARY, recognize_on_press: true});
-        right.connect('recognize', () => this._menu(button));
-        button.add_action(right);
+        onRightClick(button, () => this._menu(button));
         this._buttons.push(button);
         return button;
     }
@@ -470,10 +470,19 @@ export class Bar {
     _hover() {
         this._told ||= GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._told = 0;
-            const over = this._panel.hover || this._gap.hover || !!this._popup;
+            const over = !!this._popup || [this._panel, this._gap].some(a => a.hover && (!X11 || holds(a)));
             if (over !== this._over) {
                 this._over = over;
                 this._tell({type: over ? 'bar_enter' : 'bar_leave', id: this.options.id});
+            }
+            if (over && X11) {
+                this._check ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+                    this._hover();
+                    if (this._over || this.shown && (this._panel.hover || this._gap.hover))
+                        return GLib.SOURCE_CONTINUE;
+                    this._check = 0;
+                    return GLib.SOURCE_REMOVE;
+                });
             }
             return GLib.SOURCE_REMOVE;
         });
@@ -505,18 +514,14 @@ export class Bar {
             return;
         this._modal = Main.pushModal(this._panel, {actionMode: Shell.ActionMode.POPUP});
         // Everything goes to the bar meanwhile, also a click somewhere else.
-        this._outside = new Clutter.ClickGesture({recognize_on_press: true});
-        this._outside.connect('may-recognize', gesture =>
-            !this._panel.contains(global.stage.get_event_actor(gesture.get_point_event(0))));
-        this._outside.connect('recognize', () => this._tell({type: 'bar_done', id: this.options.id}));
-        this._panel.add_action_full('window-shelf-outside', Clutter.EventPhase.CAPTURE, this._outside);
+        this._outside = onClickOutside(this._panel, () => this._tell({type: 'bar_done', id: this.options.id}));
         this._buttons[0].grab_key_focus();
     }
 
     _release() {
         if (!this._modal)
             return;
-        this._panel.remove_action(this._outside);
+        this._outside();
         this._outside = null;
         const grab = this._modal;
         this._modal = null;
@@ -547,6 +552,8 @@ export class Bar {
         this._stop();
         if (this._told)
             GLib.source_remove(this._told);
+        if (this._check)
+            GLib.source_remove(this._check);
         this._name?.destroy();
         this._name = null;
         St.Settings.get().disconnectObject(this);

@@ -1,6 +1,7 @@
 """Impostors, crashes, bad data, two monitors and Ubuntu's own dock."""
 import glob, signal, stat
 from checks import *
+DOCK = next((n for n in os.listdir('/usr/share/gnome-shell/extensions') if 'dock' in n), '')
 O = 'Main.extensionManager.lookup("window-shelf@maxthemiracle.github.io").stateObj'
 def rule(**k): return dict(id='c', app='test.chat', side='left', shortcut='<Super>j') | k
 def gone(): return until(lambda: window('chat')['minimized'])
@@ -21,7 +22,7 @@ js('global.t_win("chat").move_to_monitor(0); global.t_win("other").move_to_monit
 
 @check
 def with_the_ubuntu_dock():
-    assert js('Main.extensionManager.lookup("ubuntu-dock@ubuntu.com")?.state') == 1, 'the dock is not running'
+    assert js(f'Main.extensionManager.lookup("{DOCK}")?.state') == 1, 'the dock is not running'
     hide(); left(); assert here(); shot(f'/work/out/{TAG}-dock.png')
 
 @check

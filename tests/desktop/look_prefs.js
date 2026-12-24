@@ -5,6 +5,7 @@ import {LOOKS, contrast} from '../../extension/looks.js';
 import {run, say, wait} from './widgets.js';
 
 run(async ({window, find, row, press, page}) => {
+    say('first', window.visible_page.title);
     await page('Apps');
     find(x => x instanceof Gtk.Button && x.tooltip_text === 'Opens ko-fi.com in your browser', 'support').emit('clicked');
     await wait(900);

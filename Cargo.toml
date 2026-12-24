@@ -1,6 +1,6 @@
 [package]
 name = "window-shelf"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 description = "Hides app windows at the edges of the screen and brings them back when the edge is touched"
 license = "GPL-3.0-or-later"

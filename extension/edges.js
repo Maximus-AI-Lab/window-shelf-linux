@@ -1,8 +1,11 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {COLORS} from './motion.js';
+
+const X11 = Meta.is_wayland_compositor?.() === false;
 
 function line(side, m) {
     const right = m.x + m.width, bottom = m.y + m.height;
@@ -29,6 +32,7 @@ export class Edges {
     constructor(report) {
         this._report = report;
         this._parts = [];
+        this._watching = new Set();
     }
 
     set(watches) {
@@ -45,8 +49,14 @@ export class Edges {
                 // Every movement along the edge is a hit; one report is enough.
                 let touching = false;
                 barrier.connect('hit', () => {
-                    if (!touching)
-                        touching = send('edge');
+                    if (touching)
+                        return;
+                    touching = send('edge');
+                    if (touching && X11)
+                        this._watch(side, m, () => touching, () => {
+                            touching = false;
+                            send('edge_left');
+                        });
                 });
                 barrier.connect('left', () => {
                     if (touching)
@@ -68,6 +78,21 @@ export class Edges {
             Main.layoutManager.addTopChrome(area);
             this._parts.push(area);
         }
+    }
+
+    // X11 may keep to itself that the pointer left, so there it is looked at while it is at the edge.
+    _watch(side, m, touching, left) {
+        const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
+            const [x, y] = global.get_pointer();
+            const away = {left: x - m.x, right: m.x + m.width - 1 - x, top: y - m.y, bottom: m.y + m.height - 1 - y}[side];
+            if (touching() && away < 12)
+                return GLib.SOURCE_CONTINUE;
+            this._watching.delete(id);
+            if (touching())
+                left();
+            return GLib.SOURCE_REMOVE;
+        });
+        this._watching.add(id);
     }
 
     light(monitor, side, ms, look) {
@@ -106,6 +131,8 @@ export class Edges {
         for (const part of this._parts)
             part.destroy();
         this._parts = [];
+        this._watching.forEach(id => GLib.source_remove(id));
+        this._watching.clear();
         this._light?.destroy();
         this._light = null;
     }

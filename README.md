@@ -10,7 +10,7 @@ Free and complete, with no ads and no account. If it helps you, [a coffee on Ko-
 
 ## What works where
 
-| | Ubuntu 26.04 and 26.10 (GNOME) | Pop!_OS 26.04 (COSMIC) |
+| | Ubuntu 24.04, 26.04 and 26.10, and Debian 13 (GNOME) | Pop!_OS 26.04 (COSMIC) |
 |---|---|---|
 | Hide at any edge and slide back | Yes | Yes, at the speed COSMIC uses |
 | Keyboard shortcuts | In the settings | You paste a command in COSMIC Settings |
@@ -28,7 +28,7 @@ It needs a 64-bit Intel or AMD PC and the default desktop of those systems. **Th
 2. Open a terminal in the folder where you saved it and run:
 
    ```sh
-   sudo apt install ./window-shelf_0.4.1_amd64.deb
+   sudo apt install ./window-shelf_0.5.0_amd64.deb
    ```
 3. Log out and log back in.
 4. Open **Window Shelf** from your apps. Open the app you want to hide, choose **Add an app** and pick its edge.
@@ -63,7 +63,7 @@ cargo test
 scripts/build.sh
 ```
 
-The package is left in `dist/`. The part that decides when to hide and show is in Rust (`src/`). The part that moves the windows on Ubuntu is a GNOME Shell extension (`extension/`).
+The package is left in `dist/`. The part that decides when to hide and show is in Rust (`src/`). The part that moves the windows on GNOME is a GNOME Shell extension (`extension/`).
 
 ## Also by MaxTheMiracle
 

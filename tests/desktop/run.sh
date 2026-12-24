@@ -13,11 +13,17 @@ for a in "mail #20a040 mail-unread" "notes #c0a020 accessories-text-editor" "mus
 export MONITORS="${MONITORS:---virtual-monitor 1280x800@60}"
 exec dbus-run-session -- bash -c '
 export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
-[ -n "$INSTALLED" ] || gsettings set org.gnome.shell enabled-extensions "[\"'$U'\"${DOCK:+, \"ubuntu-dock@ubuntu.com\"}]"
+[ -n "$INSTALLED" ] || gsettings set org.gnome.shell enabled-extensions "[\"'$U'\"${DOCK:+, \"$(ls /usr/share/gnome-shell/extensions | grep -m1 dock)\"}]"
 gsettings set org.gnome.shell welcome-dialog-last-shown-version "99" 2>/dev/null
 gsettings set org.gnome.desktop.interface enable-hot-corners false
-gnome-shell --headless --unsafe-mode --wayland-display ws-test '"$MONITORS"' > /work/out/shell-$TAG.log 2>&1 &
-S=$!
-export WAYLAND_DISPLAY=ws-test
+if [ -n "$X11" ]; then
+  D=$((100 + $$ % 9000)); export DISPLAY=:$D GDK_BACKEND=x11 XDG_SESSION_TYPE=x11
+  Xvfb :$D -screen 0 1280x800x24 +extension GLX +extension XTEST > /dev/null 2>&1 & X=$!
+  dbus-update-activation-environment DISPLAY GDK_BACKEND XDG_SESSION_TYPE
+  sleep 1; gnome-shell --x11 --unsafe-mode > /work/out/shell-$TAG.log 2>&1 & S=$!
+else
+  gnome-shell --headless --unsafe-mode --wayland-display ws-test '"$MONITORS"' > /work/out/shell-$TAG.log 2>&1 & S=$!
+  export WAYLAND_DISPLAY=ws-test; [ "$1" = bash ] || dbus-update-activation-environment WAYLAND_DISPLAY
+fi
 "$@"; R=$?
-kill $S; wait $S 2>/dev/null; rm -rf $HOME $XDG_RUNTIME_DIR; exit $R' _ "$@"
+kill $S $X; wait $S 2>/dev/null; rm -rf $HOME $XDG_RUNTIME_DIR; exit $R' _ "$@"

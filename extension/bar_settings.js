@@ -11,6 +11,15 @@ const LABELS = [['none', 'Hidden'], ['below', 'Below the icons'], ['beside', 'Be
 const BACKGROUNDS = ['Plain', 'Carbon fiber', 'Brushed metal', 'Side glow', 'Horizon', 'Aurora', 'Spotlight'];
 const MAX_BARS = 16, MAX_ITEMS = 200;
 
+// Libadwaita before 1.6 (Ubuntu 24.04) has no row that is a button.
+export function buttonRow(title) {
+    if (Adw.ButtonRow)
+        return new Adw.ButtonRow({title, css_classes: ['destructive-action']});
+    const row = new Adw.ActionRow({title, activatable: true});
+    row.child = new Gtk.Label({label: title, css_classes: ['error', 'heading'], margin_top: 14, margin_bottom: 14});
+    return row;
+}
+
 function appInfo(id) {
     return Gio.AppInfo.get_all().find(a => a.get_id() === id) ?? null;
 }
@@ -186,7 +195,7 @@ export class BarSettings {
             h._number(bar, 'margin', 'Gap from the edge', 'Pixels', 200), h._number(bar, 'radius', 'Round corners', 'Pixels', 40),
             h._number(bar, 'opacity', 'Background opacity', 'Percent', 100, {min: 20, step: 5}),
             h._number(bar, 'animation_ms', 'Duration', 'Milliseconds. 0 uses the general value', 2000, {step: 20})].forEach(r => more.add_row(r));
-        const remove = new Adw.ButtonRow({title: 'Remove this bar', css_classes: ['destructive-action']});
+        const remove = buttonRow('Remove this bar');
         remove.connect('activated', () => {
             this._settings.bars.splice(this._settings.bars.indexOf(bar), 1);
             h._changed();

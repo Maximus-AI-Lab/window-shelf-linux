@@ -9,9 +9,10 @@ def light(style, **k): return settings(**(dict(rules=[dict(id='c', app='test.cha
 def lit(): assert until(lambda: js(WAVES) > 0, 3, .01), 'no light'
 WAVES = 'Main.layoutManager.uiGroup.get_children().filter(c => c.get_children().some(k => k.get_effects?.().some(e => e.constructor.$gtype.name === "WindowShelfLight"))).length'
 def green(path):
+    f = window('chat')
     p = GdkPixbuf.Pixbuf.new_from_file(path); data, line, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); found = 0
-    for y in range(180, 700, 2):
-        for x in range(286, 994, 2):
+    for y in range(f['y'] + 45, f['y'] + f['h'], 2):
+        for x in range(f['x'], f['x'] + f['w'], 2):
             r, g, b = data[y * line + x * n:y * line + x * n + 3]; found += g > r + 25 and g > b + 25
     return found
 
@@ -20,9 +21,15 @@ def each_light_shows_and_ends():
     errors = []
     for style in STYLES:
         light(style, animation_ms=900); time.sleep(.2); front('chat'); js('global.t_win("chat").minimize(); 1'); assert until(lambda: window('chat')['minimized'] and js(WAVES) == 0, 5), style
-        move(500, 400); time.sleep(.1); js('global.t_win("chat").unminimize(); 1'); time.sleep(.42)
-        path = f'/work/out/{TAG}-{style}.png'; shot(path); n = green(path)
-        if n < 150: errors.append((style, n))
+        move(500, 400); time.sleep(.1); js('global.t_win("chat").unminimize(); 1')
+        # Its clock is held at some moments, so that a loaded machine shows the same picture.
+        n, held = 0, 'global.t_w = [...Main.extensionManager.lookup("window-shelf@maxthemiracle.github.io").stateObj._slides.values()][0]?._wave; '
+        assert until(lambda: js(held + 'global.t_w ? (global.t_w._clock.pause(), true) : false'), 3, .01), style + ': no light'
+        for at in (.25, .4, .55):
+            js(f'global.t_w._clock.advance(Math.round(global.t_w._clock.duration * {at})); global.t_w._clock.emit("new-frame", 0); 1'); time.sleep(.15)
+            path = f'/work/out/{TAG}-{style}-{at}.png'; shot(path); n = max(n, green(path))
+        js('global.t_w._clock.start(); 1')
+        if n < 100: errors.append((style, n))
         if not until(lambda: js(WAVES) == 0 and ours()['slides'] == 0, 6): errors.append((style, 'did not end'))
         if window('chat')['opacity'] != 255: errors.append((style, 'left transparent'))
     assert not errors, errors

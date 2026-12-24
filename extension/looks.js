@@ -48,7 +48,7 @@ function lights(kind, accent, turn) {
 }
 
 // The style sheet for a window with the class window-shelf-look. Empty when it follows the desktop.
-export function styleOf({look, background, accent}, folder, turn) {
+export function styleOf({look, background, accent}, folder, turn, named) {
     if (!LOOKS[look])
         return '';
     const [page, field, card, header, text, line] = LOOKS[look][1].split(' ').map(hex), kind = background === 'Auto' ? LOOKS[look][2] : background;
@@ -66,7 +66,8 @@ export function styleOf({look, background, accent}, folder, turn) {
         'card-bg-color': rgb(card), 'card-fg-color': rgb(text), 'card-shade-color': rgb(line), 'dialog-bg-color': rgb(page), 'dialog-fg-color': rgb(text),
         'popover-bg-color': rgb(card), 'popover-fg-color': rgb(text), 'accent-bg-color': rgb(accent), 'accent-fg-color': on, 'accent-color': rgb(strong),
     };
-    return `.window-shelf-look { ${Object.entries(values).map(([k, v]) => `--${k}: ${v};`).join(' ')} background-color: ${rgb(page)}; color: ${rgb(text)};${pictures.length
+    // GTK before 4.16 (Ubuntu 24.04) only knows these as colors with a name.
+    return `${named ? Object.entries(values).map(([k, v]) => `@define-color ${k.replaceAll('-', '_')} ${v};\n`).join('') : ''}.window-shelf-look { ${named ? '' : Object.entries(values).map(([k, v]) => `--${k}: ${v};`).join(' ')} background-color: ${rgb(page)}; color: ${rgb(text)};${pictures.length
         ? ` background-image: ${pictures.join(', ')}; background-size: ${sizes.join(', ')}; background-repeat: ${repeats.join(', ')};` : ''} }
 .window-shelf-look navigation-view, .window-shelf-look navigation-view > *, .window-shelf-look toolbarview, .window-shelf-look preferencespage, .window-shelf-look scrolledwindow { background: none; }
 .window-shelf-look dialog scrolledwindow, .window-shelf-look popover scrolledwindow { background-color: inherit; }

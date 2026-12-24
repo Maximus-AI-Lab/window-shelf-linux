@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import {boxLayout} from './compat.js';
 
 const SIZE = 240;
 
@@ -10,9 +11,8 @@ export class Previews {
     constructor(monitorIndex, side, windows, pick, closed) {
         const m = Main.layoutManager.monitors[monitorIndex], across = side === 'left' || side === 'right';
         this._closed = closed;
-        this._box = new St.BoxLayout({
+        this._box = boxLayout(across, {
             style: 'background-color: rgba(20,20,24,0.92); border-radius: 16px; padding: 12px; spacing: 12px;',
-            orientation: across ? Clutter.Orientation.VERTICAL : Clutter.Orientation.HORIZONTAL,
             reactive: true, track_hover: true,
         });
         // As many as fit; the size shrinks before any is left out.
@@ -27,7 +27,7 @@ export class Previews {
                 x_align: Clutter.ActorAlign.CENTER, x_expand: true,
             });
             const title = window.get_title() ?? '';
-            const content = new St.BoxLayout({orientation: Clutter.Orientation.VERTICAL, style: 'spacing: 6px;', width: size});
+            const content = boxLayout(true, {style: 'spacing: 6px;', width: size});
             content.add_child(clone);
             content.add_child(new St.Label({text: title, x_align: Clutter.ActorAlign.CENTER, style: 'font-size: 11px; color: white;'}));
             const button = new St.Button({child: content, style_class: 'button', can_focus: true, accessible_name: title});

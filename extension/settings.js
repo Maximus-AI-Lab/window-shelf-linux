@@ -1,9 +1,10 @@
 import Adw from 'gi://Adw';
 import Gdk from 'gi://Gdk';
+import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {call, property} from './link.js';
-import {BarSettings} from './bar_settings.js';
+import {BarSettings, buttonRow} from './bar_settings.js';
 import {turn} from './color.js';
 import {LOOKS, styleOf} from './looks.js';
 import {COLORS} from './motion.js';
@@ -25,6 +26,9 @@ export class Settings {
     async fill(window) {
         window.search_enabled = true;
         this._window = window;
+        // GNOME 46 does not wait for this function: a window with no page yet would be taken for a broken one.
+        const waiting = new Adw.PreferencesPage();
+        window.add(waiting);
         try {
             this._settings = JSON.parse(await call('GetSettings'));
             this._cosmic = await property('Desktop') === 'cosmic';
@@ -37,9 +41,13 @@ export class Settings {
             }));
             page.add(group);
             window.add(page);
+            window.remove(waiting);
             return;
         }
-        window.add(this._apps());
+        const apps = this._apps();
+        window.add(apps);
+        window.visible_page = apps;
+        window.remove(waiting);
         if (!this._cosmic) {
             const bars = this._bars = new BarSettings(this);
             window.add(bars.page());
@@ -104,7 +112,14 @@ export class Settings {
             link.launch(this._window, null, (_, result) => {
                 try {
                     link.launch_finish(result);
+                    return;
                 } catch {
+                    // Without a working portal the browser is asked directly.
+                }
+                try {
+                    Gio.AppInfo.launch_default_for_uri(SUPPORT, null);
+                } catch (e) {
+                    console.warn(`Window Shelf: no browser: ${e.message}`);
                     this._say(`No browser opened. The address is ${SUPPORT}`);
                 }
             });
@@ -233,7 +248,7 @@ export class Settings {
             rule.title = title.text;
             this._changed();
         });
-        const remove = new Adw.ButtonRow({title: 'Remove', css_classes: ['destructive-action']});
+        const remove = buttonRow('Remove');
         remove.connect('activated', () => {
             this._settings.rules.splice(this._settings.rules.indexOf(rule), 1);
             this._group.remove(row);
@@ -316,7 +331,7 @@ export class Settings {
     _dress() {
         const s = this._settings, display = Gdk.Display.get_default(), accent = (COLORS[s.accent] ?? COLORS.Cyan).split(',').map(Number);
         this._undress();
-        const css = styleOf({look: s.look, background: s.look_background, accent}, GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), turn);
+        const css = styleOf({look: s.look, background: s.look_background, accent}, GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]), turn, Gtk.get_minor_version() < 16);
         if (!css)
             return;
         this._style = new Gtk.CssProvider();

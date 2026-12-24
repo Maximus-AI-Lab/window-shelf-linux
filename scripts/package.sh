@@ -21,7 +21,7 @@ Architecture: amd64
 Maintainer: MaxTheMiracle <52459365+MaxTheMiracle@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: gnome-shell (>= 50~) | cosmic-comp, gjs, gir1.2-gtk-4.0, gir1.2-adw-1
+Depends: gnome-shell (>= 46~) | cosmic-comp, gjs, gir1.2-gtk-4.0, gir1.2-adw-1
 Installed-Size: $(du -sk --exclude=DEBIAN $P | cut -f1)
 Description: Hide apps at the edges of the screen
  The windows you choose slide out of the way when you stop using them and
