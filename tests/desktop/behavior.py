@@ -14,6 +14,8 @@ def toggle(): key('Super_L', 'j')
 
 start(); until(lambda: ours()['state'] == 1)
 app('other', '#2040d0', 700, 500); app('chat', '#d02020')
+# A window that is still opening would take the focus back.
+until(lambda: window('chat')['focus']); time.sleep(.5)
 
 @check
 def hides_by_itself_after_losing_the_focus():

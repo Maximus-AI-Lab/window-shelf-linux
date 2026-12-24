@@ -1,6 +1,7 @@
 #!/bin/bash
 # Inside the rootfs: a private bus, a headless GNOME with one virtual monitor, then the given command.
 export XDG_RUNTIME_DIR=/tmp/run-$$ XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 GSK_RENDERER=cairo GDK_BACKEND=wayland NO_AT_BRIDGE=1 GTK_A11Y=none
+[ -n "$GPU" ] && unset LIBGL_ALWAYS_SOFTWARE GSK_RENDERER
 export HOME=/tmp/home-$$; mkdir -p $HOME/.local/share/gnome-shell/extensions $HOME/.local/share/dbus-1/services $HOME/.config $XDG_RUNTIME_DIR; chmod 700 $XDG_RUNTIME_DIR
 export XDG_DATA_HOME=$HOME/.local/share XDG_CONFIG_HOME=$HOME/.config
 export PATH=/work/tests/desktop/bin:$PATH GLYCIN_DISABLE_SANDBOX=1

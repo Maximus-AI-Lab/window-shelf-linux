@@ -20,7 +20,7 @@ Free and complete, with no ads and no account. If it helps you, [a coffee on Ko-
 | Ten lights for moving windows | Yes | No |
 | Previews and a strip that stays visible | Yes | No |
 
-It needs a 64-bit Intel or AMD PC and the default desktop of those systems. **This is an early version.** So far it has only been tested on virtual desktops, not on a real PC. Please [tell me](../../issues) how it goes on yours.
+It needs a 64-bit Intel or AMD PC and the default desktop of those systems. **This is an early version.** So far it has only been tested with automatic tests, in separate virtual desktops. Nobody has used it day to day yet. Please [tell me](../../issues) how it goes on yours.
 
 ## Install
 
