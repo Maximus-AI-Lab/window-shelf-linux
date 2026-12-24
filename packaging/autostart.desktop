@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Window Shelf
+Comment=Hide apps at the edges of the screen
+Exec=/usr/bin/window-shelf daemon
+Icon=window-shelf
+OnlyShowIn=COSMIC;
+NoDisplay=true

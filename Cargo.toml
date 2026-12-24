@@ -1,0 +1,27 @@
+[package]
+name = "window-shelf"
+version = "0.4.1"
+edition = "2024"
+description = "Hides app windows at the edges of the screen and brings them back when the edge is touched"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zbus = "5"
+# Pop!_OS (COSMIC) only. All plain Rust: no Wayland library is loaded.
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+cosmic-protocols = { version = "0.2", default-features = false, features = ["client"] }
+rustix = { version = "1", features = ["event", "fs", "pipe"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+overflow-checks = true
