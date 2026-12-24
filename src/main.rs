@@ -1,5 +1,6 @@
 //! `window-shelf daemon` is started by the desktop when the extension calls it; the rest is for people.
 mod cosmic;
+mod kde;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -22,12 +23,16 @@ const MAX_EVENT: usize = 4 * 1024 * 1024;
 struct State {
     core: Core,
     shell: Option<OwnedUniqueName>,
+    /// Linux Mint's desktop. Its extension is GNOME's, converted.
+    cinnamon: bool,
     notice: Option<String>,
 }
 
 struct Shared {
     /// On COSMIC the actions go to a part of this same program; on GNOME, over the bus to the extension.
     cosmic: Option<cosmic::Outbox>,
+    /// On KDE a script inside KWin comes to ask for them.
+    kde: Option<kde::Mailbox>,
     state: Mutex<State>,
     changed: Condvar,
     start: Instant,
@@ -43,6 +48,18 @@ impl Shared {
     }
 }
 
+impl Shared {
+    /// Who may report windows here: the desktop itself.
+    fn desktop_names(&self) -> &'static [&'static str] {
+        if self.kde.is_some() { &[kde::KWIN] } else { &["org.gnome.Shell", CINNAMON] }
+    }
+    fn is_desktop(&self, header: &Header<'_>) -> bool {
+        header.sender().is_some_and(|s| self.lock().shell.as_ref().is_some_and(|shell| shell.as_str() == s.as_str()))
+    }
+}
+
+const CINNAMON: &str = "org.Cinnamon";
+
 struct Service(Arc<Shared>);
 
 fn refused(text: &str) -> zbus::fdo::Error {
@@ -53,6 +70,10 @@ fn refused(text: &str) -> zbus::fdo::Error {
 async fn send(shared: &Shared, emitter: &SignalEmitter<'_>, shell: Option<OwnedUniqueName>, actions: &[Action]) -> zbus::fdo::Result<()> {
     if let Some(outbox) = &shared.cosmic {
         outbox.push(actions);
+        return Ok(());
+    }
+    if let Some(mailbox) = &shared.kde {
+        mailbox.push(actions);
         return Ok(());
     }
     let Some(shell) = shell.filter(|_| !actions.is_empty()) else { return Ok(()) };
@@ -79,13 +100,26 @@ impl Service {
         let event: Event = serde_json::from_str(json).map_err(|e| zbus::fdo::Error::InvalidArgs(e.to_string()))?;
         if matches!(event, Event::Hello { .. }) {
             let bus = zbus::fdo::DBusProxy::new(connection).await?;
-            let shell = bus.get_name_owner(BusName::try_from("org.gnome.Shell").map_err(zbus::Error::from)?).await?;
-            if shell != sender {
-                return Err(refused("Only GNOME Shell can report windows."));
+            let mut desktop = None;
+            for name in self.0.desktop_names() {
+                if bus.get_name_owner(BusName::try_from(*name).map_err(zbus::Error::from)?).await.is_ok_and(|owner| owner == sender) {
+                    desktop = Some(*name);
+                    break;
+                }
             }
-            self.0.lock().shell = Some(sender);
-        } else if self.0.lock().shell.as_ref() != Some(&sender) {
-            return Err(refused("Only GNOME Shell can report windows."));
+            let Some(desktop) = desktop else {
+                return Err(refused("Only the desktop can report windows."));
+            };
+            {
+                let mut state = self.0.lock();
+                state.shell = Some(sender);
+                state.cinnamon = desktop == CINNAMON;
+            }
+            if let Some(mailbox) = &self.0.kde {
+                mailbox.clear();
+            }
+        } else if !self.0.is_desktop(&header) {
+            return Err(refused("Only the desktop can report windows."));
         }
         let (actions, shell) = {
             let mut state = self.0.lock();
@@ -168,10 +202,10 @@ impl Service {
         self.0.lock().notice.clone().unwrap_or_default()
     }
 
-    /// "gnome" or "cosmic": the settings window leaves out what the desktop cannot do.
+    /// "gnome", "cinnamon", "kde" or "cosmic": the settings window leaves out what the desktop cannot do.
     #[zbus(property)]
     fn desktop(&self) -> &str {
-        if self.0.cosmic.is_some() { "cosmic" } else { "gnome" }
+        if self.0.cosmic.is_some() { "cosmic" } else if self.0.kde.is_some() { "kde" } else if self.0.lock().cinnamon { "cinnamon" } else { "gnome" }
     }
 
     #[zbus(property)]
@@ -189,17 +223,18 @@ fn daemon() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(notice) = &notice {
         eprintln!("window-shelf: {notice}");
     }
-    let on_cosmic = on_cosmic();
+    let (on_cosmic, on_kde) = (on_cosmic(), on_kde());
     let (outbox, inbox) = if on_cosmic { cosmic::channel().map(|(o, i)| (Some(o), Some(i)))? } else { (None, None) };
-    let core = if on_cosmic { Core::new(settings).windows_only() } else { Core::new(settings) };
+    let core = if on_cosmic || on_kde { Core::new(settings).windows_only() } else { Core::new(settings) };
     let shared = Arc::new(Shared {
         cosmic: outbox,
-        state: Mutex::new(State { core, shell: None, notice }),
+        kde: on_kde.then(kde::Mailbox::default),
+        state: Mutex::new(State { core, shell: None, cinnamon: on("x-cinnamon"), notice }),
         changed: Condvar::new(),
         start: Instant::now(),
         store,
     });
-    let connection = connection::Builder::session()?.serve_at(PATH, Service(shared.clone()))?.build()?;
+    let connection = connection::Builder::session()?.serve_at(PATH, Service(shared.clone()))?.serve_at(kde::PATH, kde::Desktop(shared.clone()))?.build()?;
     // The login starts it, and so does the settings window: one is enough, and a second one must not wait in line.
     match connection.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into()) {
         Err(zbus::Error::NameTaken) => return Ok(()),
@@ -217,6 +252,11 @@ fn daemon() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(0);
         });
         return cosmic::run(&shared, inbox);
+    }
+
+    if on_kde {
+        let (bus, shared) = (connection.clone(), shared.clone());
+        std::thread::spawn(move || kde::keep_loaded(&bus, &shared));
     }
 
     let timer = connection.clone();
@@ -248,16 +288,22 @@ fn daemon() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn on(desktop: &str) -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|n| n.eq_ignore_ascii_case(desktop)))
+}
 fn on_cosmic() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|n| n.eq_ignore_ascii_case("cosmic")))
+    on("cosmic")
+}
+fn on_kde() -> bool {
+    on("kde")
 }
 
-/// The bus, with the program running. On COSMIC it is started from here, where the desktop's own variables are known:
+/// The bus, with the program running. On COSMIC and KDE it is started from here, where the desktop's own variables are known:
 /// started by the bus it might not know which desktop to talk to.
 fn session() -> Result<Connection, Box<dyn std::error::Error>> {
     let bus = Connection::session()?;
     let ours = || DBusProxy::new(&bus)?.name_has_owner(BusName::try_from(NAME)?).map_err(zbus::Error::from);
-    if on_cosmic() && !ours()? {
+    if (on_cosmic() || on_kde()) && !ours()? {
         let mut child = std::process::Command::new(std::env::current_exe()?).arg("daemon").stdin(std::process::Stdio::null()).spawn()?;
         for _ in 0..100 {
             std::thread::sleep(Duration::from_millis(50));
@@ -296,15 +342,40 @@ fn notify(bus: &Connection, text: &str) {
     );
 }
 
+/// Cinnamon starts an extension as soon as it is in this list, and keeps the ones that are there.
+fn enable_on_cinnamon() -> Result<(), Box<dyn std::error::Error>> {
+    let gsettings = |arguments: &[&str]| -> Result<String, Box<dyn std::error::Error>> {
+        let out = std::process::Command::new("gsettings").args(arguments).output()?;
+        if out.status.success() { Ok(String::from_utf8(out.stdout)?) } else { Err("Cinnamon's list of extensions could not be changed.".into()) }
+    };
+    if let Some(list) = with_extension(&gsettings(&["get", "org.cinnamon", "enabled-extensions"])?, UUID) {
+        gsettings(&["set", "org.cinnamon", "enabled-extensions", &list])?;
+    }
+    Ok(())
+}
+
+/// The list as gsettings writes it, with one more. None when it was there already.
+fn with_extension(list: &str, id: &str) -> Option<String> {
+    let inside = list.trim().trim_start_matches("@as").trim().strip_prefix('[')?.strip_suffix(']')?.trim();
+    if inside.contains(&format!("{id}'")) {
+        return None;
+    }
+    Some(if inside.is_empty() { format!("['{id}']") } else { format!("[{inside}, '{id}']") })
+}
+
 /// The launcher icon: turns the extension on the first time and opens its settings.
 fn open_settings() -> Result<(), Box<dyn std::error::Error>> {
     let bus = session()?;
     let shell = |method: &str, id: &str| {
         bus.call_method(Some("org.gnome.Shell"), "/org/gnome/Shell", Some("org.gnome.Shell.Extensions"), method, &(id,))
     };
-    let running = DBusProxy::new(&bus)?.name_has_owner(BusName::try_from("org.gnome.Shell")?)?;
-    if on_cosmic() || !running {
-        // COSMIC: the same settings window, on its own.
+    let has = |name: &'static str| DBusProxy::new(&bus)?.name_has_owner(BusName::try_from(name)?).map_err(zbus::Error::from);
+    let cinnamon = has(CINNAMON)?;
+    if cinnamon {
+        enable_on_cinnamon()?;
+    }
+    if cinnamon || on_cosmic() || on_kde() || !has("org.gnome.Shell")? {
+        // Everywhere but on GNOME: the same settings window, on its own.
         let file = std::env::current_exe()?
             .parent()
             .and_then(|bin| bin.parent())
@@ -348,5 +419,18 @@ fn main() -> ExitCode {
             eprintln!("window-shelf: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_extension;
+
+    #[test]
+    fn cinnamon_list() {
+        assert_eq!(with_extension("@as []\n", "a@b").as_deref(), Some("['a@b']"));
+        assert_eq!(with_extension("['x@y', 'z']\n", "a@b").as_deref(), Some("['x@y', 'z', 'a@b']"));
+        assert_eq!(with_extension("['x@y', 'a@b']", "a@b"), None);
+        assert_eq!(with_extension("nonsense", "a@b"), None);
     }
 }

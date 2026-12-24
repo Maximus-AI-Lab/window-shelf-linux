@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "KWin/Effect",
+    "KPlugin": {
+        "Authors": [{"Name": "MaxTheMiracle"}],
+        "Category": "Window Management",
+        "Description": "Slides the windows that Window Shelf hides. Window Shelf turns it on by itself.",
+        "EnabledByDefault": false,
+        "Icon": "window-shelf",
+        "Id": "window-shelf-motion",
+        "License": "GPL-3.0-or-later",
+        "Name": "Window Shelf motion"
+    },
+    "X-KDE-Ordering": 90,
+    "X-Plasma-API": "javascript"
+}

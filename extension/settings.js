@@ -21,7 +21,7 @@ function shortcutText(keys) {
     return keys && ok ? Gtk.accelerator_get_label(key, mods) : 'None';
 }
 
-// The pages of the settings, the same in GNOME's Extensions window and in our own window on COSMIC.
+// The pages of the settings, the same in GNOME's Extensions window and in our own window on the other desktops.
 export class Settings {
     async fill(window) {
         window.search_enabled = true;
@@ -31,7 +31,11 @@ export class Settings {
         window.add(waiting);
         try {
             this._settings = JSON.parse(await call('GetSettings'));
-            this._cosmic = await property('Desktop') === 'cosmic';
+            const desktop = await property('Desktop');
+            this._cosmic = desktop === 'cosmic';
+            this._kde = desktop === 'kde';
+            // These two have windows that hide, but no bars, previews or other lights.
+            this._basic = this._cosmic || this._kde;
         } catch (e) {
             const page = new Adw.PreferencesPage();
             const group = new Adw.PreferencesGroup();
@@ -48,7 +52,7 @@ export class Settings {
         window.add(apps);
         window.visible_page = apps;
         window.remove(waiting);
-        if (!this._cosmic) {
+        if (!this._basic) {
             const bars = this._bars = new BarSettings(this);
             window.add(bars.page());
             window.connect('notify::is-active', () => {
@@ -259,7 +263,7 @@ export class Settings {
             this._choice(rule, 'side', 'Hide at', SIDES, () => (row.subtitle = side())),
             this._choice(rule, 'touch', 'Bring back with', TOUCHES),
             this._cosmic ? this._command('Shortcut to show or hide', () => rule.name || rule.id) : this._shortcut(rule, 'shortcut', 'Shortcut to show or hide'),
-            this._cosmic ? null : this._number(rule, 'visible_pixels', 'Leave visible', 'Pixels that stay in sight while hidden', 400),
+            this._basic ? null : this._number(rule, 'visible_pixels', 'Leave visible', 'Pixels that stay in sight while hidden', 400),
             this._number(rule, 'idle_seconds', 'Hide after', 'Seconds without using it. 0 uses the general value', 86400),
             this._number(rule, 'hold_ms', 'Hold at the edge', 'Milliseconds. 0 uses the general value', 10000, {step: 50}),
             this._cosmic ? null : this._switch(rule, 'always_on_top', 'Keep on top while visible'),
@@ -272,7 +276,7 @@ export class Settings {
     }
 
     async _pickApp(button) {
-        // This very window: GNOME's Extensions app, or our own on COSMIC.
+        // This very window: GNOME's Extensions app, or our own on the other desktops.
         const seen = new Set(['org.gnome.shell.extensions.desktop', 'io.github.maxthemiracle.windowshelf.settings', ...this._settings.rules.map(r => r.app.toLowerCase())]);
         const found = [];
         for (const w of JSON.parse(await call('ListWindows'))) {
@@ -319,7 +323,7 @@ export class Settings {
         time.add(this._number(s, 'hold_ms', 'Hold at the edge', 'Milliseconds before the window comes out', 10000, {step: 50}));
         const edge = new Adw.PreferencesGroup({title: 'Edges'});
         edge.add(this._switch(s, 'raise_on_edge', 'Bring a covered window to the front', 'Touching its edge again raises it instead of doing nothing'));
-        if (!this._cosmic)
+        if (!this._basic)
             edge.add(this._switch(s, 'previews', 'Show previews', 'When several windows hide at the same edge, choose from live pictures'));
         edge.add(this._cosmic ? this._command('Shortcut to show or hide all', () => 'all') : this._shortcut(s, 'show_all_shortcut', 'Shortcut to show or hide all'));
         page.add(time);
@@ -356,15 +360,17 @@ export class Settings {
         const motion = new Adw.PreferencesGroup({title: 'Motion'});
         motion.add(this._choice(s, 'motion', 'Style', MOTIONS));
         motion.add(this._number(s, 'animation_ms', 'Duration', 'Milliseconds. 0 turns the slide off', 2000, {step: 20}));
-        motion.add(this._switch(s, 'slide_minimize', 'Slide every window when minimizing', 'Also the ones that are not in the list'));
+        if (!this._kde)
+            motion.add(this._switch(s, 'slide_minimize', 'Slide every window when minimizing', 'Also the ones that are not in the list'));
         const glow = new Adw.PreferencesGroup({title: this._cosmic ? 'Light' : 'Glow', description: this._cosmic ? 'COSMIC slides the windows itself, with its own speed.' : ''});
         if (!this._cosmic) {
             const style = this._choice(s, 'glow_style', 'Light', LIGHTS.map(l => [l, l === 'Around' ? 'Around the window' : l]));
-            const on = this._switch(s, 'glow', 'Light on moving windows', 'The bars use it too');
+            const on = this._switch(s, 'glow', 'Light on moving windows', this._kde ? '' : 'The bars use it too');
             on.connect('notify::active', () => (style.sensitive = on.active));
             style.sensitive = on.active;
             glow.add(on);
-            glow.add(style);
+            if (!this._kde)
+                glow.add(style);
         }
         glow.add(this._switch(s, 'edge_light', 'Light at the edge', 'Shows that the edge felt the pointer'));
         const accent = this._choice(s, 'accent', 'Color', Object.keys(COLORS).map(c => [c, c]), () => this._dress());

@@ -14,7 +14,7 @@ def green(path):
     f = window('chat')
     p = GdkPixbuf.Pixbuf.new_from_file(path); data, line, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); found = 0
     for y in range(f['y'] + 45, f['y'] + f['h'], 2):
-        for x in range(f['x'], f['x'] + f['w'], 2):
+        for x in range(f['x'], f['x'] + f['w'], 1):
             r, g, b = data[y * line + x * n:y * line + x * n + 3]; found += g > r + 25 and g > b + 25
     return found
 

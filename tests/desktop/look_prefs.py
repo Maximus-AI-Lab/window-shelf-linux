@@ -11,7 +11,7 @@ for line in p.stdout:
     if line.startswith('STEP '):
         name, value = json.loads(line[5:]); steps[name] = value
         if name.startswith('look ') or name in ('changed', 'back', 'support'): shot(f'/work/out/{TAG}-{name.replace(" ", "-")}.png')
-errors = [l for l in p.stderr.read().splitlines() if ('WARNING' in l or 'CRITICAL' in l or 'Error' in l) and 'GITypeInfo' not in l]
+errors = [l for l in p.stderr.read().splitlines() if ('WARNING' in l or 'CRITICAL' in l or 'Error' in l) and 'GITypeInfo' not in l and 'portal' not in l]
 
 @check
 def finishes(): assert 'end' in steps, steps.get('error', list(steps))

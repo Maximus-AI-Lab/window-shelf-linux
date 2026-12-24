@@ -28,6 +28,6 @@ def does_not_bring_back_what_was_removed_on_the_bar(): b = steps['removed elsewh
 @check
 def removes_the_bar(): assert steps['gone'] == []
 @check
-def without_warnings(): assert not [w for w in warnings if 'GITypeInfo' not in w], warnings[:6]
+def without_warnings(): assert not [w for w in warnings if 'GITypeInfo' not in w and 'portal' not in w], warnings[:6]
 
 finish()

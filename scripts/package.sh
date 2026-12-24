@@ -7,6 +7,10 @@ grep -q "\"version-name\": \"$V\"" extension/metadata.json || { echo "metadata.j
 install -Dm755 bin/window-shelf $P/usr/bin/window-shelf
 for f in extension/*.*; do install -Dm644 $f $P/usr/share/gnome-shell/extensions/$U/$(basename $f); done
 for f in extension/tiles/*; do install -Dm644 $f $P/usr/share/gnome-shell/extensions/$U/tiles/$(basename $f); done
+python3 -I scripts/cinnamon.py $P/usr/share/cinnamon/extensions/$U; find $P/usr/share/cinnamon -type d -exec chmod 755 {} +; find $P/usr/share/cinnamon -type f -exec chmod 644 {} +
+grep -q "\"version\": \"$V\"" cinnamon/metadata.json || { echo "cinnamon/metadata.json has another version"; exit 1; }
+install -Dm644 kde/main.qml $P/usr/share/window-shelf/kde/main.qml
+(cd kde/effect; find . -type f -exec install -Dm644 {} $P/usr/share/kwin/effects/window-shelf-motion/{} \;)
 install -Dm644 packaging/service $P/usr/share/dbus-1/services/io.github.MaxTheMiracle.WindowShelf.service
 install -Dm644 packaging/window-shelf.desktop $P/usr/share/applications/window-shelf.desktop
 install -Dm644 packaging/autostart.desktop $P/etc/xdg/autostart/window-shelf.desktop
@@ -21,7 +25,7 @@ Architecture: amd64
 Maintainer: MaxTheMiracle <52459365+MaxTheMiracle@users.noreply.github.com>
 Section: utils
 Priority: optional
-Depends: gnome-shell (>= 46~) | cosmic-comp, gjs, gir1.2-gtk-4.0, gir1.2-adw-1
+Depends: gnome-shell (>= 46~) | cinnamon (>= 6.4) | kwin-wayland (>= 4:6.3) | cosmic-comp, gjs, gir1.2-gtk-4.0, gir1.2-adw-1
 Installed-Size: $(du -sk --exclude=DEBIAN $P | cut -f1)
 Description: Hide apps at the edges of the screen
  The windows you choose slide out of the way when you stop using them and

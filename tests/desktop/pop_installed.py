@@ -4,7 +4,7 @@ from popkit import *
 def t_the_login_starts_it():
     popkit.daemon.kill(); popkit.daemon.wait()
     c = configparser.ConfigParser(interpolation=None); c.optionxform = str; c.read('/etc/xdg/autostart/window-shelf.desktop'); d = c['Desktop Entry']
-    assert d['OnlyShowIn'] == 'COSMIC;'
+    assert 'COSMIC' in d['OnlyShowIn'].split(';')
     popkit.daemon = subprocess.Popen(d['Exec'].split(), env=ENV); assert until(running, 10)
     assert popkit.daemon.poll() is None
 def t_it_works():

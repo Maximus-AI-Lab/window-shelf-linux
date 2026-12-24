@@ -20,7 +20,7 @@ start(); until(lambda: ours()['state'] == 1)
 app('other', '#2040d0', 700, 500); app('chat', '#d02020')
 js('global.t_win("chat").move_to_monitor(0); global.t_win("other").move_to_monitor(0); 1'); time.sleep(.5)
 
-@check
+@check if not CINNAMON else lambda f: f
 def with_the_ubuntu_dock():
     assert js(f'Main.extensionManager.lookup("{DOCK}")?.state') == 1, 'the dock is not running'
     hide(); left(); assert here(); shot(f'/work/out/{TAG}-dock.png')
@@ -28,7 +28,7 @@ def with_the_ubuntu_dock():
 @check
 def only_the_desktop_reports_events():
     for event in ('{"type":"hello","monitors":[],"windows":[],"focus":null}', '{"type":"shortcut","name":"all"}'):
-        assert 'Only GNOME Shell' in refused(service, 'Event', event)
+        assert 'Only the desktop' in refused(service, 'Event', event)
     assert 'Internal' in refused(service, 'Wake')
 
 @check
@@ -63,7 +63,7 @@ def strange_titles_are_only_text():
     for t in ('<b>x</b>&amp;<span', 'a' * 50000, '\u202egnp.exe', '"];Main.panel.hide();["', '%s%n'):
         js(f'global.t_x = global.t_win("other") ?? global.t_x; {O}._link.send({{type:"window", window:{{id:4242, app:"evil", class:"", title:{json.dumps(t)}, monitor:0, minimized:false}}}}); 1')
         found = until(lambda: [w for w in json.loads(service('ListWindows')[0]) if w['id'] == 4242]); assert found and len(found[0]['title']) <= 1000
-    js(f'{O}._link.send({{type:"closed", id:4242}}); 1'); assert js('Main.panel.visible')
+    js(f'{O}._link.send({{type:"closed", id:4242}}); 1'); assert js('[Main.panel ?? Main.panelManager.panels.find(p => p)].map(p => p.actor ?? p)[0].visible')
 
 @check
 def service_killed_with_a_window_hidden():
@@ -94,7 +94,7 @@ def two_monitors():
     hide(side='right', inner_edges=True); move(1270, 400); time.sleep(.2); push(3, 0, 3); assert here()
     push(200, 0, 2); assert js('global.get_pointer()[0]') > 1290
 
-@check
+@check if not CINNAMON else lambda f: f
 def x11_apps():
     display = js('imports.gi.GLib.getenv("DISPLAY")'); os.environ.update(GDK_BACKEND='x11', DISPLAY=display or ':0', XAUTHORITY=glob.glob(os.environ['XDG_RUNTIME_DIR'] + '/.mutter-Xwaylandauth*')[0])
     x = app('oldapp', '#806020'); os.environ['GDK_BACKEND'] = 'wayland'

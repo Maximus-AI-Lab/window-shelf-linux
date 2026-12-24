@@ -33,6 +33,7 @@ export class Edges {
         this._report = report;
         this._parts = [];
         this._watching = new Set();
+        this._touched = new Set();   // what tells that the pointer left each edge it is touching now
     }
 
     set(watches) {
@@ -47,22 +48,15 @@ export class Edges {
                 // On an outer edge a barrier feels the push and leaves every click to the app below.
                 const barrier = new Meta.Barrier({backend: global.backend, ...line(side, m)});
                 // Every movement along the edge is a hit; one report is enough.
-                let touching = false;
+                const left = () => this._touched.delete(left) && send('edge_left');
                 barrier.connect('hit', () => {
-                    if (touching)
+                    if (this._touched.has(left) || !send('edge'))
                         return;
-                    touching = send('edge');
-                    if (touching && X11)
-                        this._watch(side, m, () => touching, () => {
-                            touching = false;
-                            send('edge_left');
-                        });
+                    this._touched.add(left);
+                    if (X11)
+                        this._watch(side, m, left);
                 });
-                barrier.connect('left', () => {
-                    if (touching)
-                        send('edge_left');
-                    touching = false;
-                });
+                barrier.connect('left', left);
                 this._parts.push(barrier);
                 continue;
             }
@@ -81,15 +75,14 @@ export class Edges {
     }
 
     // X11 may keep to itself that the pointer left, so there it is looked at while it is at the edge.
-    _watch(side, m, touching, left) {
+    _watch(side, m, left) {
         const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 200, () => {
             const [x, y] = global.get_pointer();
             const away = {left: x - m.x, right: m.x + m.width - 1 - x, top: y - m.y, bottom: m.y + m.height - 1 - y}[side];
-            if (touching() && away < 12)
+            if (this._touched.has(left) && away < 12)
                 return GLib.SOURCE_CONTINUE;
             this._watching.delete(id);
-            if (touching())
-                left();
+            left();
             return GLib.SOURCE_REMOVE;
         });
         this._watching.add(id);
@@ -128,6 +121,8 @@ export class Edges {
     }
 
     clear() {
+        // Without its barrier nobody would tell that the pointer left.
+        this._touched.forEach(left => left());
         for (const part of this._parts)
             part.destroy();
         this._parts = [];

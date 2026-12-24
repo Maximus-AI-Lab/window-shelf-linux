@@ -186,7 +186,7 @@ export default class WindowShelf extends Extension {
 
     _arrived(slide, resting) {
         const {window} = slide;
-        if (this._slides.get(window) !== slide)
+        if (this._slides?.get(window) !== slide)
             return;
         this._opaque(window);
         if (resting)
