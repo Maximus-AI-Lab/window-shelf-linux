@@ -1,0 +1,19 @@
+name: Release 0.7.0
+on:
+  push:
+    branches: [release-files-0.7.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sha256sum -c window-shelf-0.7.0-SHA256SUMS.txt
+      - run: >-
+          gh release create v0.7.0 --target e23898df2b35ab0d42f36153d0ed93af4f7d1430 --title "Window Shelf for Linux 0.7.0"
+          --notes-file window-shelf-0.7.0-release-notes.md
+          window-shelf_0.7.0_amd64.deb window-shelf-0.7.0-1.x86_64.rpm window-shelf-0.7.0-1-x86_64.pkg.tar.zst
+          window-shelf_0.7.0_source.tar.gz window-shelf-0.7.0-SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
