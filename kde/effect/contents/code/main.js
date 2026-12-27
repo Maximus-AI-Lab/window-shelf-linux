@@ -27,6 +27,14 @@ function heard(bell) {
         delete veils[m.unveil];
         delete slides[m.unveil];
         delete copies[m.unveil];
+    } else if (m.still) {
+        // It has arrived: from here on it is a window like any other, in the place where it ended.
+        if (veils[m.still])
+            cancel(veils[m.still]);
+        if (slides[m.still])
+            cancel(slides[m.still].id);
+        delete veils[m.still];
+        delete slides[m.still];
     } else if (m.wait) {
         // One that arrives is not seen until it starts from its edge.
         if (copies[m.wait])

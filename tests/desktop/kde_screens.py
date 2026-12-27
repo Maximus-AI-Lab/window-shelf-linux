@@ -6,7 +6,7 @@ def script(code):
 def on(window, what): script('for (const w of workspace.stackingOrder) if (w.caption === "%s") { %s }' % (window, what))
 def to(monitor): on('red', 'workspace.sendClientToScreen(w, workspace.screens[%d]);' % monitor); assert until(lambda: listed()['red']['monitor'] == monitor, 3), listed()['red']
 def t_each_monitor_has_its_edges():
-    settings(); opened('red'); to(1); settings(rules=[rule('red', 'right')]); hide()
+    settings(); opened('red'); time.sleep(.6); to(1); settings(rules=[rule('red', 'right')]); hide()
     edge('right'); time.sleep(.6); assert hidden('red'), 'the edge of the other monitor brought it'
     away(); [move(x, H // 2) for x in (W - 1, W + 300, W + 500, 2 * W - 1)]  # KDE holds the pointer a little between two monitors
     assert until(lambda: not hidden('red'), 3), 'its own edge did not'

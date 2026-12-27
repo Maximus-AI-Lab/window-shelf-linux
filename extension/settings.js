@@ -34,8 +34,8 @@ export class Settings {
             const desktop = await property('Desktop');
             this._cosmic = desktop === 'cosmic';
             this._kde = desktop === 'kde';
-            // These two have windows that hide, but no bars, previews or other lights.
-            this._basic = this._cosmic || this._kde;
+            // It has windows that hide, but no bars, previews or other lights.
+            this._basic = this._cosmic;
         } catch (e) {
             const page = new Adw.PreferencesPage();
             const group = new Adw.PreferencesGroup();
@@ -360,17 +360,17 @@ export class Settings {
         const motion = new Adw.PreferencesGroup({title: 'Motion'});
         motion.add(this._choice(s, 'motion', 'Style', MOTIONS));
         motion.add(this._number(s, 'animation_ms', 'Duration', 'Milliseconds. 0 turns the slide off', 2000, {step: 20}));
+        // KDE has its own animations for minimizing.
         if (!this._kde)
             motion.add(this._switch(s, 'slide_minimize', 'Slide every window when minimizing', 'Also the ones that are not in the list'));
         const glow = new Adw.PreferencesGroup({title: this._cosmic ? 'Light' : 'Glow', description: this._cosmic ? 'COSMIC slides the windows itself, with its own speed.' : ''});
         if (!this._cosmic) {
             const style = this._choice(s, 'glow_style', 'Light', LIGHTS.map(l => [l, l === 'Around' ? 'Around the window' : l]));
-            const on = this._switch(s, 'glow', 'Light on moving windows', this._kde ? '' : 'The bars use it too');
+            const on = this._switch(s, 'glow', 'Light on moving windows', 'The bars use it too');
             on.connect('notify::active', () => (style.sensitive = on.active));
             style.sensitive = on.active;
             glow.add(on);
-            if (!this._kde)
-                glow.add(style);
+            glow.add(style);
         }
         glow.add(this._switch(s, 'edge_light', 'Light at the edge', 'Shows that the edge felt the pointer'));
         const accent = this._choice(s, 'accent', 'Color', Object.keys(COLORS).map(c => [c, c]), () => this._dress());

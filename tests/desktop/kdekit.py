@@ -49,7 +49,10 @@ class Input:
     def button(self, down, which=0x110): self.send(4, 2, struct.pack('<II', which, down))
     def key(self, code, down): self.send(4, 10, struct.pack('<II', code, down))
 hand = None; FLAT = False  # without a graphics card there are no pictures, and KWin leaves our motion out
-def move(x, y): hand.move(x, y); time.sleep(.05)
+def move(x, y):
+    # Qt does not count a move to the very place where one of its windows last saw the pointer, which no hand does.
+    global wobble; wobble = (wobble + 1) % 3; hand.move(*((x, y + wobble) if x in (0, W - 1) else (x + wobble, y))); time.sleep(.05)
+wobble = 0
 def click(): hand.button(1); time.sleep(.04); hand.button(0); time.sleep(.05)
 def keys(*codes):
     for c in codes: hand.key(c, 1); time.sleep(.03)
@@ -57,7 +60,7 @@ def keys(*codes):
 def away(): move(W // 2, H - 20); time.sleep(.25)
 def edge(side='left', inside=False):
     away(); x, y = dict(left=(0, H // 2), right=(W - 1, H // 2), top=(W // 2, 0), bottom=(W // 2, H - 1))[side]
-    move(x, y)
+    move(x, y); move(x, y)
 
 class Picture:
     def __init__(self):

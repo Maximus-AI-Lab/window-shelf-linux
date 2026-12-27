@@ -16,6 +16,8 @@ D=$((100 + $$ % 9000)); export DISPLAY=:$D
 if [ -n "$TWO" ]; then  # two monitors, which Xvfb cannot have; it listens only to a socket in this private folder
   Xvnc :$D -geometry 2304x800 -depth 24 -rfbport -1 -rfbunixpath $XDG_RUNTIME_DIR/vnc -SecurityTypes None +extension GLX > /dev/null 2>&1 & X=$!
   sleep 1; python3 /work/tests/desktop/two_screens.py $XDG_RUNTIME_DIR/vnc
+elif [ -n "$VNC" ]; then  # Xvfb of some systems says that its screen has no mode
+  Xvnc :$D -geometry 1280x800 -depth 24 -rfbport -1 -rfbunixpath $XDG_RUNTIME_DIR/vnc -SecurityTypes None +extension GLX > /dev/null 2>&1 & X=$!
 else Xvfb :$D -screen 0 1280x800x24 +extension GLX +extension XTEST +extension RANDR > /dev/null 2>&1 & X=$!; fi
 [ -n "$INSTALLED" ] || gsettings set org.cinnamon enabled-extensions "[\"'$U'\"]"
 gsettings set org.cinnamon hotcorner-layout "[\"expo:false:0\", \"scale:false:0\", \"scale:false:0\", \"desktop:false:0\"]"

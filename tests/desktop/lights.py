@@ -9,7 +9,7 @@ start(); until(lambda: ours()['state'] == 1); app('chat', '#202020', 700, 460)
 time.sleep(.5); js('global.t_win("chat").move_frame(true, 290, 134); 1')
 def light(style, **k): return settings(**(dict(rules=[dict(id='c', app='test.chat', side='left')], animation_ms=200, hold_ms=0, glow=True, slide_minimize=True, glow_style=style, accent='Lime') | k))
 def lit(): assert until(lambda: js(WAVES) > 0, 3, .01), 'no light'
-WAVES = 'Main.layoutManager.uiGroup.get_children().filter(c => c.get_children().some(k => k.get_effects?.().some(e => e.constructor.$gtype.name === "WindowShelfLight"))).length'
+WAVES = 'Main.layoutManager.uiGroup.get_children().filter(c => c.get_children().some(k => k.get_effects?.().some(e => e.constructor.$gtype.name.startsWith("WindowShelfLight")))).length'
 def green(path):
     f = window('chat')
     p = GdkPixbuf.Pixbuf.new_from_file(path); data, line, n = p.get_pixels(), p.get_rowstride(), p.get_n_channels(); found = 0

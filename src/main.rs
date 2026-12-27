@@ -1,6 +1,7 @@
 //! `window-shelf daemon` is started by the desktop when the extension calls it; the rest is for people.
 mod cosmic;
 mod kde;
+mod kde_surface;
 
 use std::process::ExitCode;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -32,7 +33,7 @@ struct Shared {
     /// On COSMIC the actions go to a part of this same program; on GNOME, over the bus to the extension.
     cosmic: Option<cosmic::Outbox>,
     /// On KDE a script inside KWin comes to ask for them.
-    kde: Option<kde::Mailbox>,
+    kde: Option<kde::Kde>,
     state: Mutex<State>,
     changed: Condvar,
     start: Instant,
@@ -67,13 +68,14 @@ fn refused(text: &str) -> zbus::fdo::Error {
 }
 
 /// Actions go only to the desktop, never to everyone on the bus: they say which windows are open.
-async fn send(shared: &Shared, emitter: &SignalEmitter<'_>, shell: Option<OwnedUniqueName>, actions: &[Action]) -> zbus::fdo::Result<()> {
+async fn send(shared: &Arc<Shared>, emitter: &SignalEmitter<'_>, shell: Option<OwnedUniqueName>, actions: &[Action]) -> zbus::fdo::Result<()> {
     if let Some(outbox) = &shared.cosmic {
         outbox.push(actions);
         return Ok(());
     }
-    if let Some(mailbox) = &shared.kde {
-        mailbox.push(actions);
+    if let Some(kde) = &shared.kde {
+        kde.mailbox.push(actions);
+        kde::describe_items(shared, actions);
         return Ok(());
     }
     let Some(shell) = shell.filter(|_| !actions.is_empty()) else { return Ok(()) };
@@ -115,8 +117,8 @@ impl Service {
                 state.shell = Some(sender);
                 state.cinnamon = desktop == CINNAMON;
             }
-            if let Some(mailbox) = &self.0.kde {
-                mailbox.clear();
+            if let Some(kde) = &self.0.kde {
+                kde.mailbox.clear();
             }
         } else if !self.0.is_desktop(&header) {
             return Err(refused("Only the desktop can report windows."));
@@ -225,10 +227,10 @@ fn daemon() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (on_cosmic, on_kde) = (on_cosmic(), on_kde());
     let (outbox, inbox) = if on_cosmic { cosmic::channel().map(|(o, i)| (Some(o), Some(i)))? } else { (None, None) };
-    let core = if on_cosmic || on_kde { Core::new(settings).windows_only() } else { Core::new(settings) };
+    let core = if on_cosmic { Core::new(settings).windows_only() } else { Core::new(settings) };
     let shared = Arc::new(Shared {
         cosmic: outbox,
-        kde: on_kde.then(kde::Mailbox::default),
+        kde: on_kde.then(kde::Kde::default),
         state: Mutex::new(State { core, shell: None, cinnamon: on("x-cinnamon"), notice }),
         changed: Condvar::new(),
         start: Instant::now(),

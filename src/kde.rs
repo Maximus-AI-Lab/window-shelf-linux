@@ -1,13 +1,18 @@
 //! KDE Plasma 6. KWin runs scripts, so a script inside it (kde/main.qml) carries out the actions and tells what happens. It is
 //! loaded from here each time KWin starts, and KWin forgets it when it ends: nothing is written in KDE's settings.
 use crate::{Shared, refused};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::future::poll_fn;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Poll, Waker};
-use std::time::Duration;
-use window_shelf::core::Action;
+use std::time::{Duration, SystemTime};
+use window_shelf::core::{Action, PlacedBar};
+use window_shelf::settings::{ItemKind, MAX_TEXT, Settings};
 use zbus::blocking::{Connection, fdo::DBusProxy};
 use zbus::message::Header;
 use zbus::names::BusName;
@@ -23,11 +28,26 @@ type Failure = Box<dyn std::error::Error>;
 
 #[derive(Default)]
 struct Inside {
-    actions: Vec<Action>,
+    actions: Vec<Value>,
     waiting: Option<Waker>,
     /// Which question is being waited for: an older one gets an empty answer.
     question: u64,
     overdue: bool,
+}
+
+/// All that is only for KDE.
+#[derive(Default)]
+pub struct Kde {
+    pub mailbox: Mailbox,
+    pub surfaces: crate::kde_surface::Surfaces,
+    items: Mutex<Items>,
+}
+
+/// What is in the bars, and how the folders with the apps were when it was looked up.
+#[derive(Default)]
+struct Items {
+    wanted: Vec<(ItemKind, String)>,
+    folders: Vec<Option<SystemTime>>,
 }
 
 /// What the script has to do, until it asks. The second part says whether our motion can be used.
@@ -44,14 +64,23 @@ impl Mailbox {
         }
         let waker = {
             let mut inside = self.lock();
-            inside.actions.extend_from_slice(actions);
-            if !self.1.load(Ordering::Relaxed) {
-                for action in &mut inside.actions {
-                    if let Action::Hide { animation_ms, .. } | Action::Show { animation_ms, .. } = action {
-                        *animation_ms = 0;
-                    }
+            let still = !self.1.load(Ordering::Relaxed);
+            for action in actions {
+                let mut value = serde_json::to_value(action).unwrap_or_default();
+                if still && let Some(ms) = value.get_mut("animation_ms") {
+                    *ms = 0.into();
                 }
+                inside.actions.push(value);
             }
+            inside.waiting.take()
+        };
+        waker.into_iter().for_each(Waker::wake);
+    }
+    /// Something that is not decided by the rules, for the script.
+    pub fn say(&self, value: Value) {
+        let waker = {
+            let mut inside = self.lock();
+            inside.actions.push(value);
             inside.waiting.take()
         };
         waker.into_iter().for_each(Waker::wake);
@@ -68,7 +97,7 @@ impl Mailbox {
         };
         waker.into_iter().for_each(Waker::wake);
     }
-    async fn next(&self) -> Vec<Action> {
+    async fn next(&self) -> Vec<Value> {
         let mine = {
             let mut inside = self.lock();
             inside.question += 1;
@@ -101,9 +130,144 @@ pub struct Desktop(pub Arc<Shared>);
 #[zbus::interface(name = "io.github.MaxTheMiracle.WindowShelf.Desktop1")]
 impl Desktop {
     async fn next(&self, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<String> {
-        let mailbox = self.0.kde.as_ref().filter(|_| self.0.is_desktop(&header)).ok_or_else(|| refused("Only the desktop can ask."))?;
-        serde_json::to_string(&mailbox.next().await).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))
+        let kde = self.kde(&header)?;
+        serde_json::to_string(&kde.mailbox.next().await).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))
     }
+
+    /// Opens something that is in a Shelf Bar, and nothing else.
+    async fn open(&self, kind: &str, target: &str, action: &str, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
+        self.kde(&header)?;
+        let kind = if kind == "app" { ItemKind::App } else { ItemKind::File };
+        let known = self.0.lock().core.settings().bars.iter().flat_map(|b| &b.items).any(|i| i.kind == kind && i.target == target);
+        if !known || action.len() > MAX_TEXT {
+            return Err(refused("It is not in a Shelf Bar."));
+        }
+        let mut arguments = vec!["open".to_string(), kind_name(kind).into(), target.into()];
+        if !action.is_empty() {
+            arguments.push(action.into());
+        }
+        std::thread::spawn(move || {
+            let result = helper(&arguments).and_then(|mut c| Ok(c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?.wait_with_output()?));
+            let problem = match result {
+                Ok(out) if out.status.success() => return,
+                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().chars().take(300).collect(),
+                Err(e) => e.to_string(),
+            };
+            if let Ok(bus) = Connection::session() {
+                crate::notify(&bus, &format!("It could not be opened: {problem}"));
+            }
+        });
+        Ok(())
+    }
+
+    async fn settings(&self, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
+        self.kde(&header)?;
+        std::thread::spawn(|| {
+            if let Err(e) = crate::open_settings() {
+                eprintln!("window-shelf: {e}");
+            }
+        });
+        Ok(())
+    }
+
+    /// Goes through the same door as the settings window, which checks and saves.
+    async fn remove_item(&self, bar: &str, index: &str, #[zbus(header)] header: Header<'_>, #[zbus(connection)] bus: &zbus::Connection) -> zbus::fdo::Result<()> {
+        self.kde(&header)?;
+        // As text, because what kind of number a script sends is up to it.
+        let Ok(index) = index.parse::<usize>() else { return Ok(()) };
+        let mut settings: Settings = self.0.lock().core.settings().clone();
+        let Some(items) = settings.bars.iter_mut().find(|b| b.id == bar).map(|b| &mut b.items).filter(|i| index < i.len()) else { return Ok(()) };
+        items.remove(index);
+        let text = serde_json::to_string(&settings).map_err(|e| zbus::fdo::Error::Failed(e.to_string()))?;
+        bus.call_method(Some(crate::NAME), crate::PATH, Some("io.github.MaxTheMiracle.WindowShelf1"), "SetSettings", &(text,)).await?;
+        Ok(())
+    }
+
+    async fn keep(&self, rooms: &str, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
+        self.kde(&header)?;
+        crate::kde_surface::keep(&self.0, crate::kde_surface::rooms(rooms).map_err(zbus::fdo::Error::InvalidArgs)?);
+        Ok(())
+    }
+
+    async fn listen(&self, on: bool, #[zbus(header)] header: Header<'_>) -> zbus::fdo::Result<()> {
+        self.kde(&header)?;
+        crate::kde_surface::listen(&self.0, on);
+        Ok(())
+    }
+}
+
+impl Desktop {
+    fn kde(&self, header: &Header<'_>) -> zbus::fdo::Result<&Kde> {
+        self.0.kde.as_ref().filter(|_| self.0.is_desktop(header)).ok_or_else(|| refused("Only the desktop can ask."))
+    }
+}
+
+fn kind_name(kind: ItemKind) -> &'static str {
+    if kind == ItemKind::App { "app" } else { "file" }
+}
+
+fn helper(arguments: &[String]) -> Result<Command, Failure> {
+    let mut command = Command::new("gjs");
+    command.arg("-m").arg(script()?.with_file_name("apps.js")).args(arguments);
+    Ok(command)
+}
+
+/// Where the desktop looks for apps.
+fn app_folders() -> Vec<PathBuf> {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let home = set("XDG_DATA_HOME").map(PathBuf::from).or_else(|| Some(Path::new(&set("HOME")?).join(".local/share")));
+    let shared = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter().chain(shared.split(':').map(PathBuf::from)).map(|d| d.join("applications")).collect()
+}
+
+/// Tells the script the names and icons of what is in the bars: when that changes, and when a bar comes out after an app was
+/// installed or removed. The folders are only looked at then.
+pub fn describe_items(shared: &Arc<Shared>, actions: &[Action]) {
+    let Some(kde) = &shared.kde else { return };
+    let bars: Option<&Vec<PlacedBar>> = actions.iter().find_map(|a| if let Action::Configure { bars, .. } = a { Some(bars) } else { None });
+    if bars.is_none() && !actions.iter().any(|a| matches!(a, Action::ShowBar { .. })) {
+        return;
+    }
+    let folders: Vec<Option<SystemTime>> = app_folders().iter().map(|f| f.metadata().and_then(|m| m.modified()).ok()).collect();
+    let wanted = {
+        let mut items = kde.items.lock().unwrap_or_else(|e| e.into_inner());
+        let wanted = match bars {
+            Some(bars) => {
+                let all: BTreeMap<String, (ItemKind, String)> = bars
+                    .iter()
+                    .flat_map(|b| &b.bar.items)
+                    .filter(|i| matches!(i.kind, ItemKind::App | ItemKind::File))
+                    .map(|i| (format!("{}:{}", kind_name(i.kind), i.target), (i.kind, i.target.clone())))
+                    .collect();
+                all.into_values().collect()
+            }
+            None => items.wanted.clone(),
+        };
+        // A script that starts again has forgotten them, so new settings always tell them.
+        if wanted.is_empty() || bars.is_none() && items.folders == folders {
+            return;
+        }
+        *items = Items { wanted: wanted.clone(), folders };
+        wanted
+    };
+    let shared = shared.clone();
+    std::thread::spawn(move || {
+        let look = || -> Result<Value, Failure> {
+            let question = serde_json::to_vec(&wanted.iter().map(|(k, t)| (kind_name(*k), t)).collect::<Vec<_>>())?;
+            let mut child = helper(&["look".into()])?.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+            child.stdin.take().ok_or("no input")?.write_all(&question)?;
+            let found: Vec<Value> = serde_json::from_slice(&child.wait_with_output()?.stdout)?;
+            Ok(wanted.iter().zip(found).map(|((k, t), v)| (format!("{}:{t}", kind_name(*k)), v)).collect::<serde_json::Map<_, _>>().into())
+        };
+        match look() {
+            Ok(items) => {
+                if let Some(kde) = &shared.kde {
+                    kde.mailbox.say(json!({ "type": "found", "items": items }));
+                }
+            }
+            Err(e) => eprintln!("window-shelf: the apps of the bars could not be looked up: {e}"),
+        }
+    });
 }
 
 fn script() -> Result<PathBuf, Failure> {
@@ -159,13 +323,13 @@ fn load(bus: &Connection, mailbox: &Mailbox) -> Result<(), Failure> {
 
 /// Loads the script now and each time KWin starts again, and keeps its questions from waiting too long.
 pub fn keep_loaded(bus: &Connection, shared: &Arc<Shared>) {
-    let Some(mailbox) = &shared.kde else { return };
+    let Some(Kde { mailbox, .. }) = &shared.kde else { return };
     let answers = shared.clone();
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(ANSWER_WITHIN);
-            if let Some(mailbox) = &answers.kde {
-                mailbox.answer_now();
+            if let Some(kde) = &answers.kde {
+                kde.mailbox.answer_now();
             }
         }
     });

@@ -1,7 +1,7 @@
 """Impostors, crashes, bad data, two monitors and Ubuntu's own dock."""
 import glob, signal, stat
 from checks import *
-DOCK = next((n for n in os.listdir('/usr/share/gnome-shell/extensions') if 'dock' in n), '')
+DOCK = next((n for n in (os.listdir('/usr/share/gnome-shell/extensions') if os.path.isdir('/usr/share/gnome-shell/extensions') else []) if 'dock' in n), '')
 O = 'Main.extensionManager.lookup("window-shelf@maxthemiracle.github.io").stateObj'
 def rule(**k): return dict(id='c', app='test.chat', side='left', shortcut='<Super>j') | k
 def gone(): return until(lambda: window('chat')['minimized'])
